@@ -33,35 +33,45 @@ class AlphaTestRenderer : GLSurfaceView.Renderer {
         varying vec2 vUv;
         uniform float uTime;
 
+        vec3 hsv2rgb(vec3 c) {
+            vec3 p = abs(
+                fract(c.xxx + vec3(0.0, 0.6667, 0.3333))
+                * 6.0 - 3.0
+            );
+            return c.z * mix(
+                vec3(1.0),
+                clamp(p - 1.0, 0.0, 1.0),
+                c.y
+            );
+        }
+
         void main() {
-            vec2 p = vUv - vec2(0.5);
-            float d = length(p);
-
-            float radius = 0.27 + 0.025 * sin(uTime * 2.0);
-            float ring = 1.0 - smoothstep(
-                0.035,
-                0.055,
-                abs(d - radius)
+            vec2 center = vec2(
+                0.5 + 0.27 * sin(uTime * 1.2),
+                0.5 + 0.27 * sin(uTime * 2.4)
             );
 
-            float glow = 1.0 - smoothstep(0.0, 0.08, abs(d - radius));
+            float d = length(vUv - center);
 
-            vec3 color = vec3(
-                0.15 + 0.35 * sin(uTime),
-                0.45 + 0.25 * sin(uTime + 2.0),
-                0.9
+            float radius = 0.13;
+            float body = 1.0 - smoothstep(
+                radius - 0.008,
+                radius + 0.008,
+                d
             );
 
-            float alpha = clamp(ring * 0.9 + glow * 0.08, 0.0, 0.95);
+            float glow = exp(-d * 24.0) * 0.35;
+
+            float hue = fract(uTime * 0.20);
+            vec3 color = hsv2rgb(vec3(hue, 0.95, 1.0));
+
+            float alpha = max(body * 0.95, glow);
 
             gl_FragColor = vec4(color, alpha);
         }
     """.trimIndent()
 
-    override fun onSurfaceCreated(
-        gl: GL10?,
-        config: EGLConfig?
-    ) {
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glClearColor(0f, 0f, 0f, 0f)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(
@@ -78,17 +88,10 @@ class AlphaTestRenderer : GLSurfaceView.Renderer {
         GLES20.glLinkProgram(program)
 
         val status = IntArray(1)
-        GLES20.glGetProgramiv(
-            program,
-            GLES20.GL_LINK_STATUS,
-            status,
-            0
-        )
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, status, 0)
 
         if (status[0] == 0) {
-            throw IllegalStateException(
-                GLES20.glGetProgramInfoLog(program)
-            )
+            throw IllegalStateException(GLES20.glGetProgramInfoLog(program))
         }
 
         positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
@@ -110,11 +113,7 @@ class AlphaTestRenderer : GLSurfaceView.Renderer {
         vertices.position(0)
     }
 
-    override fun onSurfaceChanged(
-        gl: GL10?,
-        width: Int,
-        height: Int
-    ) {
+    override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
     }
 
@@ -141,13 +140,7 @@ class AlphaTestRenderer : GLSurfaceView.Renderer {
             GLES20.GL_FLOAT, false, 16, vertices
         )
 
-        vertices.position(0)
-
-        GLES20.glDrawArrays(
-            GLES20.GL_TRIANGLE_STRIP,
-            0,
-            4
-        )
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
         GLES20.glDisableVertexAttribArray(positionHandle)
         GLES20.glDisableVertexAttribArray(uvHandle)
@@ -159,12 +152,7 @@ class AlphaTestRenderer : GLSurfaceView.Renderer {
         GLES20.glCompileShader(shader)
 
         val status = IntArray(1)
-        GLES20.glGetShaderiv(
-            shader,
-            GLES20.GL_COMPILE_STATUS,
-            status,
-            0
-        )
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0)
 
         if (status[0] == 0) {
             val error = GLES20.glGetShaderInfoLog(shader)
