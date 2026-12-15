@@ -1,0 +1,423 @@
+package com.nopal.flovi.diagnostic
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+class MainActivity : Activity() {
+
+    private lateinit var reportView: TextView
+    private var windowManager: WindowManager? = null
+    private var overlayView: TextView? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
+    private var passThrough = false
+
+    private var startX = 0f
+    private var startY = 0f
+    private var initialX = 0
+    private var initialY = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
+            setBackgroundColor(Color.rgb(247, 247, 247))
+        }
+
+        val title = TextView(this).apply {
+            text = "FLOVI Diagnostic"
+            textSize = 25f
+            setTextColor(Color.rgb(25, 25, 25))
+            setTypeface(null, Typeface.BOLD)
+        }
+
+        val subtitle = TextView(this).apply {
+            text = "Internal device capability tester · v0.1.0"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 6, 0, 16)
+        }
+
+        reportView = TextView(this).apply {
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.rgb(35, 35, 35))
+            setPadding(12, 12, 12, 12)
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 16f
+            }
+        }
+
+        root.addView(title)
+        root.addView(subtitle)
+
+        addButton(root, "Refresh device & codec report") {
+            refreshReport()
+        }
+
+        addButton(root, "Request overlay permission") {
+            requestOverlayPermission()
+        }
+
+        addButton(root, "Show test overlay") {
+            showOverlay()
+        }
+
+        addButton(root, "Edit Mode") {
+            setOverlayMode(false)
+        }
+
+        addButton(root, "Pass-through Mode") {
+            setOverlayMode(true)
+        }
+
+        addButton(root, "Hide test overlay") {
+            hideOverlay()
+        }
+
+        val scroll = ScrollView(this)
+        scroll.addView(reportView)
+
+        root.addView(
+            scroll,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
+
+        setContentView(root)
+        refreshReport()
+    }
+
+    private fun addButton(
+        parent: LinearLayout,
+        label: String,
+        action: () -> Unit
+    ) {
+        val button = Button(this).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { action() }
+        }
+
+        parent.addView(
+            button,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+    }
+
+    private fun refreshReport() {
+        val output = StringBuilder()
+
+        output.appendLine("===== DEVICE =====")
+        output.appendLine("Manufacturer: ${Build.MANUFACTURER}")
+        output.appendLine("Model: ${Build.MODEL}")
+        output.appendLine("Android: ${Build.VERSION.RELEASE}")
+        output.appendLine("SDK: ${Build.VERSION.SDK_INT}")
+        output.appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
+        output.appendLine()
+
+        output.appendLine("===== GRAPHICS =====")
+        val activityManager =
+            getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+
+        val glVersion = activityManager.deviceConfigurationInfo.reqGlEsVersion
+        val glMajor = glVersion shr 16
+        val glMinor = glVersion and 0xffff
+
+        output.appendLine("OpenGL ES: $glMajor.$glMinor")
+        output.appendLine("EGL property: ${BuildProp.read("ro.hardware.egl")}")
+        output.appendLine("Vulkan property: ${BuildProp.read("ro.hardware.vulkan")}")
+        output.appendLine()
+
+        output.appendLine("===== OVERLAY =====")
+        output.appendLine("Permission: ${Settings.canDrawOverlays(this)}")
+        output.appendLine("Active: ${overlayView != null}")
+        output.appendLine("Mode: ${if (passThrough) "PASS-THROUGH" else "EDIT"}")
+        output.appendLine()
+
+        output.appendLine("===== VIDEO CODECS =====")
+
+        try {
+            val codecs = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
+            val videoCodecs = codecs.filter { info ->
+                info.supportedTypes.any { it.startsWith("video/", true) }
+            }
+
+            output.appendLine("Total video codec entries: ${videoCodecs.size}")
+            output.appendLine()
+
+            videoCodecs.forEachIndexed { index, info ->
+                output.appendLine("[${index + 1}] ${info.name}")
+                output.appendLine("Type: ${if (info.isEncoder) "ENCODER" else "DECODER"}")
+
+                if (Build.VERSION.SDK_INT >= 29) {
+                    output.appendLine("Hardware: ${info.isHardwareAccelerated}")
+                    output.appendLine("Software only: ${info.isSoftwareOnly}")
+                    output.appendLine("Vendor: ${info.isVendor}")
+                }
+
+                info.supportedTypes
+                    .filter { it.startsWith("video/", true) }
+                    .forEach { mime ->
+                        output.appendLine("MIME: $mime")
+
+                        try {
+                            val caps = info.getCapabilitiesForType(mime)
+                            val video = caps.videoCapabilities
+
+                            if (video != null) {
+                                output.appendLine(
+                                    "Widths: ${video.supportedWidths}"
+                                )
+                                output.appendLine(
+                                    "Heights: ${video.supportedHeights}"
+                                )
+                                output.appendLine(
+                                    "FPS: ${video.supportedFrameRates}"
+                                )
+                            }
+
+                            output.appendLine(
+                                "Color formats: ${
+                                    caps.colorFormats.joinToString {
+                                        colorFormatName(it)
+                                    }
+                                }"
+                            )
+
+                            output.appendLine(
+                                "Profiles: ${
+                                    caps.profileLevels.joinToString {
+                                        "${it.profile}/${it.level}"
+                                    }
+                                }"
+                            )
+                        } catch (e: Exception) {
+                            output.appendLine("Capability error: ${e.message}")
+                        }
+                    }
+
+                output.appendLine("--------------------------------")
+            }
+        } catch (e: Exception) {
+            output.appendLine("Codec enumeration failed: ${e.message}")
+        }
+
+        output.appendLine()
+        output.appendLine("===== IMPORTANT =====")
+        output.appendLine("Codec listing does NOT prove VP9 Alpha support.")
+        output.appendLine("Real transparent video playback must be tested separately.")
+        output.appendLine("This app does not process or upload any video.")
+
+        reportView.text = output.toString()
+    }
+
+    private fun colorFormatName(value: Int): String {
+        val name = when (value) {
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible ->
+                "YUV420Flexible"
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ->
+                "YUV420Planar"
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar ->
+                "YUV420SemiPlanar"
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface ->
+                "Surface"
+            MediaCodecInfo.CodecCapabilities.COLOR_Format32bitARGB8888 ->
+                "ARGB8888"
+            MediaCodecInfo.CodecCapabilities.COLOR_Format32bitABGR8888 ->
+                "ABGR8888"
+            else -> "Unknown"
+        }
+
+        return "$name (0x${value.toString(16)})"
+    }
+
+    private fun requestOverlayPermission() {
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        } else {
+            refreshReport()
+        }
+    }
+
+    private fun showOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlayPermission()
+            return
+        }
+
+        if (overlayView != null) return
+
+        val view = TextView(this).apply {
+            text = "FLOVI TEST\nEDIT MODE"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(20, 16, 20, 16)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(40, 90, 150))
+                cornerRadius = 24f
+            }
+            elevation = 12f
+
+            setOnTouchListener { _, event ->
+                if (passThrough) return@setOnTouchListener false
+
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = event.rawX
+                        startY = event.rawY
+                        initialX = overlayParams?.x ?: 0
+                        initialY = overlayParams?.y ?: 0
+                        true
+                    }
+
+                    MotionEvent.ACTION_MOVE -> {
+                        val params = overlayParams ?: return@setOnTouchListener false
+                        params.x = initialX + (event.rawX - startX).toInt()
+                        params.y = initialY + (event.rawY - startY).toInt()
+
+                        try {
+                            windowManager?.updateViewLayout(this, params)
+                        } catch (_: Exception) {
+                        }
+                        true
+                    }
+
+                    else -> true
+                }
+            }
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 80
+            y = 240
+            alpha = 0.70f
+        }
+
+        try {
+            windowManager?.addView(view, params)
+            overlayView = view
+            overlayParams = params
+            passThrough = false
+            refreshReport()
+        } catch (e: Exception) {
+            reportView.text = "Could not create overlay: ${e.message}"
+        }
+    }
+
+    private fun setOverlayMode(enablePassThrough: Boolean) {
+        val view = overlayView ?: run {
+            reportView.text = "Show test overlay first."
+            return
+        }
+
+        val params = overlayParams ?: return
+
+        passThrough = enablePassThrough
+
+        params.flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                (if (enablePassThrough) {
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                } else {
+                    0
+                })
+
+        params.alpha = 0.70f
+
+        view.text = if (enablePassThrough) {
+            "FLOVI TEST\nPASS-THROUGH"
+        } else {
+            "FLOVI TEST\nEDIT MODE"
+        }
+
+        try {
+            windowManager?.updateViewLayout(view, params)
+        } catch (e: Exception) {
+            reportView.text = "Mode change failed: ${e.message}"
+        }
+
+        refreshReport()
+    }
+
+    private fun hideOverlay() {
+        val view = overlayView ?: return
+
+        try {
+            windowManager?.removeView(view)
+        } catch (_: Exception) {
+        }
+
+        overlayView = null
+        overlayParams = null
+        passThrough = false
+        refreshReport()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::reportView.isInitialized) refreshReport()
+    }
+
+    override fun onDestroy() {
+        hideOverlay()
+        super.onDestroy()
+    }
+}
+
+private object BuildProp {
+    fun read(key: String): String {
+        return try {
+            val process = Runtime.getRuntime().exec(
+                arrayOf("getprop", key)
+            )
+            process.inputStream.bufferedReader().use {
+                it.readText().trim().ifEmpty { "Unavailable" }
+            }
+        } catch (_: Exception) {
+            "Unavailable"
+        }
+    }
+}

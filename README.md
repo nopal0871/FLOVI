@@ -1,40 +1,40 @@
 # FLOVI — Floating Video
 
-FLOVI adalah aplikasi Android untuk membuat dan menampilkan karakter animasi
-sebagai floating overlay di atas aplikasi lain.
+FLOVI adalah proyek aplikasi Android untuk membuat, menyimpan, dan
+menampilkan karakter animasi sebagai floating overlay.
 
-## Konsep Utama
+## Project Status
 
-- Impor video dan pilih segmen maksimal 5 detik.
-- Proses video langsung di perangkat.
-- Simpan hasil animasi ke Character Library.
-- Tampilkan maksimal 3 karakter secara bersamaan.
-- Tidak membutuhkan server untuk memproses video.
+Internal development — Diagnostic APK milestone.
 
-## Background Mode
+## Repository
 
-- Original
-- Transparent
-  - Green Screen
-  - Black Screen
-  - Auto Removal — Coming Soon
-- Solid Background
+https://github.com/nopal0871/FLOVI
 
-## Teknologi
+## Development
 
-Rencana teknologi:
-- Kotlin
 - Android Native
-- Jetpack Compose
-- Android WindowManager
-- MediaCodec / Media3
+- Kotlin
+- GitHub Actions
+- On-device media processing
 
-Teknologi final akan ditentukan setelah audit kompatibilitas.
+## Diagnostic APK
 
-## Build
+Diagnostic APK digunakan untuk menguji:
+- Android MediaCodec capabilities.
+- Video decoder dan encoder.
+- Graphics information.
+- Overlay permission.
+- Edit Mode dan Pass-through Mode.
 
-Build APK direncanakan menggunakan GitHub Actions.
+Build dilakukan melalui GitHub Actions.
 
-## Status
+## Documentation
 
-Project initialization.
+Lihat [FLOVI_PROJECT.md](FLOVI_PROJECT.md) untuk arah proyek,
+keputusan teknis, dan tahapan pengembangan.
+
+## Privacy
+
+Pemrosesan media FLOVI direncanakan berlangsung lokal di perangkat.
+Diagnostic APK tidak mengunggah video pengguna.

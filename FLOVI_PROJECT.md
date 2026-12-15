@@ -224,3 +224,58 @@ Catatan:
 - Perlu aplikasi diagnostik Android berbasis MediaCodecList.
 - Perlu uji rendering transparan dan performa 1, 2, dan 3 karakter.
 
+
+## 17. Diagnostic APK Milestone
+
+Tujuan:
+Membuat aplikasi internal untuk menguji kemampuan perangkat Android
+sebelum implementasi FLOVI utama.
+
+Package diagnostic:
+com.nopal.flovi.diagnostic
+
+Package ini hanya untuk aplikasi pengujian dan belum mengunci package
+name aplikasi FLOVI final.
+
+Konfigurasi awal:
+- Android Gradle Plugin: 8.13.2
+- Gradle: 8.13
+- Kotlin: 2.2.21
+- JDK: 17
+- Compile SDK: 36
+- Target SDK: 36
+- Minimum SDK: 26
+
+Fitur Diagnostic APK:
+- Membaca MediaCodecList.
+- Menampilkan decoder dan encoder video.
+- Menampilkan hardware/software codec.
+- Menampilkan MIME type.
+- Menampilkan rentang resolusi dan FPS.
+- Menampilkan color formats dan profile levels.
+- Membaca informasi perangkat dan OpenGL ES.
+- Meminta izin overlay.
+- Menampilkan overlay pengujian.
+- Menguji Edit Mode dan Pass-through Mode.
+
+Batasan:
+- Daftar codec bukan bukti dukungan VP9 Alpha.
+- Belum menguji encoding video transparan.
+- Belum menguji playback video transparan.
+- Belum menguji tiga decoder bersamaan.
+- Overlay pengujian belum menggunakan foreground service.
+- Diagnostic APK bukan aplikasi FLOVI final.
+
+Build:
+- GitHub Actions.
+- Workflow: .github/workflows/android.yml
+- Artifact: FLOVI-Diagnostic-APK
+- Output: app-debug.apk
+
+Tahap setelah APK berhasil dibuat:
+1. Instal di perangkat pengujian.
+2. Ambil laporan codec.
+3. Uji overlay Edit Mode.
+4. Uji Pass-through Mode dengan aplikasi lain di belakangnya.
+5. Rancang pengujian video transparan.
+6. Catat hasil sebelum menentukan media engine final.
