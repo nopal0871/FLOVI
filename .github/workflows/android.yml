@@ -31,7 +31,20 @@ jobs:
           gradle-version: "8.13"
 
       - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt/3"
+            if gradle assembleDebug --stacktrace; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed. Retrying in $((attempt * 20)) seconds..."
+              sleep $((attempt * 20))
+            fi
+          done
+
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
