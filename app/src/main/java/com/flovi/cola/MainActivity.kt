@@ -23,6 +23,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.VideoView
 
 class MainActivity : Activity() {
 
@@ -33,6 +34,15 @@ class MainActivity : Activity() {
     private var alphaOverlayView: GLSurfaceView? = null
     private var passThrough = false
 
+    private lateinit var videoStatusView: TextView
+    private lateinit var previewVideoView: VideoView
+    private lateinit var videoOverlayController: VideoOverlayController
+    private var selectedVideoUri: Uri? = null
+
+    companion object {
+        private const val REQUEST_VIDEO = 4101
+    }
+
     private var startX = 0f
     private var startY = 0f
     private var initialX = 0
@@ -42,6 +52,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
 
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        videoOverlayController = VideoOverlayController(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -76,6 +87,35 @@ class MainActivity : Activity() {
 
         root.addView(title)
         root.addView(subtitle)
+
+        videoStatusView = TextView(this).apply {
+            text = "No video selected."
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 4, 0, 8)
+        }
+
+        previewVideoView = VideoView(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+        }
+
+        root.addView(videoStatusView)
+        root.addView(
+            previewVideoView,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(180)
+            )
+        )
+
+        addButton(root, "Import video") { importVideo() }
+        addButton(root, "Pause / resume preview") { togglePreviewPlayback() }
+        addButton(root, "Show floating video") { showFloatingVideo() }
+        addButton(root, "Hide floating video") {
+            videoOverlayController.hide()
+            videoStatusView.text = "Floating video hidden."
+        }
 
         addButton(root, "Refresh device & codec report") {
             refreshReport()
@@ -123,6 +163,95 @@ class MainActivity : Activity() {
 
         setContentView(root)
         refreshReport()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun importVideo() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
+        }
+        startActivityForResult(intent, REQUEST_VIDEO)
+    }
+
+    private fun togglePreviewPlayback() {
+        if (selectedVideoUri == null) {
+            videoStatusView.text = "Import a video first."
+            return
+        }
+
+        if (previewVideoView.isPlaying) {
+            previewVideoView.pause()
+            videoStatusView.text = "Preview paused."
+        } else {
+            previewVideoView.start()
+            videoStatusView.text = "Preview playing."
+        }
+    }
+
+    private fun showFloatingVideo() {
+        val uri = selectedVideoUri
+        if (uri == null) {
+            videoStatusView.text = "Import a video first."
+            return
+        }
+
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlayPermission()
+            return
+        }
+
+        try {
+            videoOverlayController.show(uri)
+            videoStatusView.text = "Floating video started."
+        } catch (error: Exception) {
+            videoStatusView.text =
+                "Floating playback failed: ${error.message}"
+        }
+    }
+
+    @Deprecated("Legacy activity result API retained for diagnostic build")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode != REQUEST_VIDEO || resultCode != RESULT_OK) return
+
+        val uri = data?.data ?: return
+        selectedVideoUri = uri
+
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
+
+        videoStatusView.text = "Selected: ${uri.lastPathSegment ?: "video"}"
+        previewVideoView.visibility = View.VISIBLE
+        previewVideoView.setVideoURI(uri)
+
+        previewVideoView.setOnPreparedListener { player ->
+            player.setVolume(0f, 0f)
+            player.isLooping = true
+            previewVideoView.start()
+            videoStatusView.text = "Preview playing · muted · loop"
+        }
+
+        previewVideoView.setOnErrorListener { _, _, _ ->
+            videoStatusView.text = "Preview playback failed."
+            true
+        }
     }
 
     private fun addButton(
@@ -467,6 +596,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        videoOverlayController.hide()
+        if (::previewVideoView.isInitialized) {
+            previewVideoView.stopPlayback()
+        }
         hideAlphaOverlay()
         hideOverlay()
         super.onDestroy()
