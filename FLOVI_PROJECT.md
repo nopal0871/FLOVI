@@ -1,0 +1,188 @@
+# FLOVI PROJECT
+
+## 1. Identitas
+
+Nama: FLOVI
+Kepanjangan: Floating Video
+Platform: Android Native
+Repository: https://github.com/nopal0871/FLOVI
+
+FLOVI adalah aplikasi untuk membuat, menyimpan, dan menampilkan karakter
+animasi sebagai floating overlay di atas aplikasi lain.
+
+## 2. Tujuan
+
+Pengguna dapat mengubah potongan video menjadi karakter animasi tanpa audio,
+menyimpannya secara lokal, lalu menampilkan karakter tersebut di atas aplikasi lain.
+
+Semua pemrosesan dilakukan secara lokal di perangkat.
+Tidak ada kewajiban mengunggah video ke server.
+
+## 3. Alur Utama
+
+1. Impor video.
+2. Pilih segmen video maksimal 5 detik.
+3. Tentukan background mode.
+4. Pilih FPS: 24 atau 30.
+5. Proses video di perangkat.
+6. Tampilkan preview hasil.
+7. Pengguna dapat menyimpan, menyesuaikan pengaturan, memproses ulang,
+   atau membatalkan.
+8. Hasil yang disimpan masuk ke Character Library.
+9. Pengguna memilih maksimal 3 karakter untuk ditampilkan bersamaan.
+
+## 4. Background Mode
+
+### Original
+Mempertahankan background asli video.
+
+### Transparent
+Menghasilkan video dengan transparansi.
+
+Metode V1:
+- Green Screen
+- Black Screen
+
+Auto Removal:
+- Coming Soon.
+- Tidak boleh ditampilkan sebagai fitur aktif V1.
+
+### Solid Background
+Pengguna memilih warna solid melalui color picker.
+
+Detail teknis pemisahan foreground dan penggantian background
+harus dipastikan sebelum implementasi.
+
+Tidak termasuk V1:
+- Gradient background.
+- Image background.
+
+## 5. Format Media
+
+- Video menjadi format animasi utama, bukan GIF.
+- Kandidat format transparan: WebM VP9 + Alpha.
+- Kompatibilitas decoder Android wajib diuji sebelum format dikunci.
+- Alternatif rendering harus disiapkan jika decoder perangkat tidak mendukung alpha.
+- Tidak ada audio.
+- Animasi diputar berulang (loop).
+- FPS pilihan: 24 dan 30.
+
+## 6. Character Library
+
+- Penyimpanan lokal.
+- Jumlah karakter tersimpan tidak dibatasi aplikasi secara artifisial.
+- Batas karakter aktif bersamaan: 3.
+- Batas penyimpanan mengikuti kapasitas perangkat.
+- Metadata dan file media dikelola terpisah.
+
+## 7. Floating Overlay
+
+Rencana implementasi:
+- Android WindowManager.
+- TYPE_APPLICATION_OVERLAY.
+- Meminta izin overlay dari pengguna.
+- Setiap karakter dapat dipindahkan dan diubah ukurannya.
+- Pengguna dapat mengganti, menyembunyikan, menampilkan, atau menghapus karakter.
+- Posisi terakhir sebisa mungkin dipulihkan.
+
+Perlu diperhatikan:
+- Penggunaan RAM dan baterai.
+- Batas decoder video aktif.
+- Pembersihan resource ketika karakter dihentikan.
+- Kompatibilitas Android versi baru.
+- Perilaku sentuhan agar tidak mengganggu aplikasi di belakang overlay.
+
+## 8. Arsitektur yang Direncanakan
+
+Creation Engine:
+- Import dan trim video.
+- Decode dan proses background.
+- Chroma key.
+- Encoding output.
+- Preview.
+- Penyimpanan hasil.
+
+Floating Engine:
+- Memutar file hasil pemrosesan.
+- Mengelola maksimal 3 overlay.
+- Mengatur posisi, ukuran, visibilitas, dan lifecycle playback.
+
+Creation Engine dan Floating Engine harus dipisahkan.
+
+Floating Engine tidak boleh mengulang proses background removal.
+Ia hanya memutar hasil yang sudah diproses.
+
+## 9. Kandidat Teknologi
+
+Belum final, wajib audit terlebih dahulu:
+- Kotlin.
+- Jetpack Compose.
+- Android WindowManager.
+- MediaCodec / Media3.
+- GPU shader / OpenGL ES untuk chroma key.
+- Room untuk metadata.
+- Penyimpanan privat aplikasi.
+- WebM VP9 + Alpha sebagai kandidat format transparan.
+
+Auto Removal berbasis model lokal seperti LiteRT atau ONNX Runtime
+hanya dipertimbangkan untuk pengembangan berikutnya.
+
+## 10. Build dan Development
+
+- Pengembangan Android Native.
+- Source code dikelola melalui GitHub.
+- Build APK menggunakan GitHub Actions.
+- Termux digunakan untuk Git dan pengelolaan source.
+- Hindari instalasi Android SDK dan proses build berat di Termux.
+- Setiap tahap harus diperiksa dan diuji sebelum melanjutkan.
+- Audit sebelum perubahan source code.
+- Jangan mengubah keputusan desain tanpa persetujuan pengguna.
+
+## 11. Keamanan
+
+Jangan pernah memasukkan:
+- Keystore signing.
+- Password.
+- Access token.
+- API secret.
+- Data pribadi.
+
+ke repository publik.
+
+## 12. Keputusan yang Belum Final
+
+- Package name.
+- Minimum Android SDK.
+- Versi Gradle dan Kotlin.
+- Versi Android Gradle Plugin.
+- Format output final setelah uji decoder.
+- Metode teknis Solid Background.
+- Detail kontrol sentuhan overlay.
+- Arsitektur service dan lifecycle overlay.
+
+## 13. Urutan Pengembangan
+
+1. Inisialisasi repository.
+2. Audit kebutuhan Android dan kompatibilitas media.
+3. Tentukan arsitektur dan dependency.
+4. Buat struktur project Android.
+5. Buat GitHub Actions untuk build APK.
+6. Pastikan initial build berhasil.
+7. Implementasi Creation Engine.
+8. Implementasi preview dan Character Library.
+9. Implementasi Floating Engine.
+10. Optimasi performa dan pengujian perangkat.
+
+## 14. Instruksi untuk AI Berikutnya
+
+Sebelum mengubah source code:
+1. Baca dokumen ini.
+2. Periksa kondisi repository dan Git status.
+3. Periksa file yang sudah ada.
+4. Jangan mengasumsikan fitur sudah diimplementasikan hanya karena tertulis di dokumen.
+5. Audit kompatibilitas dan dependency sebelum menetapkan versi.
+6. Jangan mengubah keputusan yang sudah disepakati tanpa persetujuan.
+7. Perbarui dokumen ini setelah keputusan atau implementasi penting.
+8. Jika konteks percakapan mulai mendekati batas, perbarui dokumen ini
+   agar pekerjaan dapat dilanjutkan oleh AI lain.
+
