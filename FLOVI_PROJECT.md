@@ -279,3 +279,56 @@ Tahap setelah APK berhasil dibuat:
 4. Uji Pass-through Mode dengan aplikasi lain di belakangnya.
 5. Rancang pengujian video transparan.
 6. Catat hasil sebelum menentukan media engine final.
+
+## 18. Hasil Pengujian Overlay — Redmi 13
+
+Perangkat:
+- Xiaomi 24040RN64Y
+- Android 16 / API 36
+- HyperOS
+
+Hasil pengujian manual:
+- Overlay permission: PASS.
+- Menampilkan test overlay: PASS.
+- Drag overlay dalam Edit Mode: PASS.
+- Sentuhan tidak menembus overlay dalam Edit Mode: PASS.
+- Scroll aplikasi di belakang overlay dalam Pass-through Mode: PASS.
+- Tap aplikasi di belakang overlay dalam Pass-through Mode: PASS.
+
+Kesimpulan:
+- Implementasi dasar WindowManager dan FLAG_NOT_TOUCHABLE
+  berhasil pada perangkat pengujian ini.
+- Belum membuktikan stabilitas tiga karakter bersamaan.
+- Belum membuktikan kompatibilitas seluruh perangkat Android.
+
+Temuan codec:
+- VP9 decoder yang terdaftar: software decoder.
+- VP8 encoder yang terdaftar: software encoder.
+- AV1 decoder yang terdaftar: software decoder.
+- Daftar codec belum membuktikan dukungan alpha transparency.
+- Format output final belum ditetapkan.
+
+## 19. Alpha Rendering Diagnostic
+
+Tujuan:
+Menguji jalur rendering OpenGL ES dengan alpha channel di atas aplikasi lain.
+
+Metode:
+- GLSurfaceView.
+- EGL config RGBA 8:8:8:8.
+- Surface format PixelFormat.TRANSLUCENT.
+- OpenGL ES 2.0 shader.
+- Animasi ring dengan alpha transparan.
+- Overlay menggunakan TYPE_APPLICATION_OVERLAY.
+
+Kriteria pengujian:
+1. Ring terlihat.
+2. Area di luar ring transparan.
+3. Bagian tengah ring transparan.
+4. Aplikasi di belakang terlihat melalui area transparan.
+5. Animasi berjalan ketika aplikasi lain berada di depan.
+
+Batasan:
+- Tes ini hanya menguji GPU rendering dan window compositing.
+- Tes ini bukan bukti video decoder dapat menghasilkan alpha.
+- Tes video alpha harus dilakukan terpisah setelah tes ini.

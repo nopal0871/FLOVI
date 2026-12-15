@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.Uri
+import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -29,6 +30,7 @@ class MainActivity : Activity() {
     private var windowManager: WindowManager? = null
     private var overlayView: TextView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
+    private var alphaOverlayView: GLSurfaceView? = null
     private var passThrough = false
 
     private var startX = 0f
@@ -99,6 +101,14 @@ class MainActivity : Activity() {
             hideOverlay()
         }
 
+        addButton(root, "Show GL alpha test overlay") {
+            showAlphaOverlay()
+        }
+
+        addButton(root, "Hide GL alpha test overlay") {
+            hideAlphaOverlay()
+        }
+
         val scroll = ScrollView(this)
         scroll.addView(reportView)
 
@@ -163,6 +173,7 @@ class MainActivity : Activity() {
         output.appendLine("Permission: ${Settings.canDrawOverlays(this)}")
         output.appendLine("Active: ${overlayView != null}")
         output.appendLine("Mode: ${if (passThrough) "PASS-THROUGH" else "EDIT"}")
+        output.appendLine("GL alpha overlay: ${alphaOverlayView != null}")
         output.appendLine()
 
         output.appendLine("===== VIDEO CODECS =====")
@@ -396,12 +407,67 @@ class MainActivity : Activity() {
         refreshReport()
     }
 
+    private fun showAlphaOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlayPermission()
+            return
+        }
+
+        if (alphaOverlayView != null) return
+
+        val glView = GLSurfaceView(this).apply {
+            setEGLContextClientVersion(2)
+            setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+            holder.setFormat(PixelFormat.TRANSLUCENT)
+            setZOrderOnTop(true)
+            setRenderer(AlphaTestRenderer())
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        val size = (240 * resources.displayMetrics.density).toInt()
+
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 40
+            y = 300
+            alpha = 1.0f
+        }
+
+        try {
+            windowManager?.addView(glView, params)
+            alphaOverlayView = glView
+            refreshReport()
+        } catch (e: Exception) {
+            reportView.text = "GL alpha overlay failed: ${e.message}"
+        }
+    }
+
+    private fun hideAlphaOverlay() {
+        val view = alphaOverlayView ?: return
+
+        try {
+            windowManager?.removeView(view)
+        } catch (_: Exception) {
+        }
+
+        alphaOverlayView = null
+        refreshReport()
+    }
+
     override fun onResume() {
         super.onResume()
         if (::reportView.isInitialized) refreshReport()
     }
 
     override fun onDestroy() {
+        hideAlphaOverlay()
         hideOverlay()
         super.onDestroy()
     }
