@@ -4,3 +4,11 @@ local.properties
 *.iml
 .idea/
 .DS_Store
+
+# FLOVI signing credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.base64
+release-keystore.jks

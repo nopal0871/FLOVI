@@ -1,10 +1,12 @@
-name: FLOVI Android Diagnostic
+name: FLOVI Android CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   pull_request:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -12,7 +14,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Diagnostic APK
+    name: Build FLOVI APK
     runs-on: ubuntu-latest
 
     steps:
@@ -33,23 +35,72 @@ jobs:
       - name: Build Debug APK
         run: |
           for attempt in 1 2 3; do
-            echo "Build attempt $attempt/3"
+            echo "Debug build attempt $attempt/3"
             if gradle assembleDebug --stacktrace; then
               exit 0
             fi
-
             if [ "$attempt" -lt 3 ]; then
-              echo "Build failed. Retrying in $((attempt * 20)) seconds..."
               sleep $((attempt * 20))
             fi
           done
-
           exit 1
 
-      - name: Upload APK
+      - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: FLOVI-Diagnostic-APK
+          name: FLOVI-Debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Prepare Release Signing
+        id: signing
+        env:
+          FLOVI_KEYSTORE_BASE64: ${{ secrets.FLOVI_KEYSTORE_BASE64 }}
+          FLOVI_KEYSTORE_PASSWORD: ${{ secrets.FLOVI_KEYSTORE_PASSWORD }}
+          FLOVI_KEY_ALIAS: ${{ secrets.FLOVI_KEY_ALIAS }}
+          FLOVI_KEY_PASSWORD: ${{ secrets.FLOVI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$FLOVI_KEYSTORE_BASE64" ] || \
+             [ -z "$FLOVI_KEYSTORE_PASSWORD" ] || \
+             [ -z "$FLOVI_KEY_ALIAS" ] || \
+             [ -z "$FLOVI_KEY_PASSWORD" ]; then
+            echo "Release signing secrets incomplete. Skipping Release."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYSTORE="$RUNNER_TEMP/flovi-release.jks"
+
+          printf '%s' "$FLOVI_KEYSTORE_BASE64" \
+            | base64 --decode > "$KEYSTORE"
+
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "Keystore file is empty."
+            exit 1
+          fi
+
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          echo "Release signing material prepared."
+
+      - name: Build Release APK
+        if: steps.signing.outputs.available == 'true'
+        env:
+          FLOVI_KEYSTORE_PATH: ${{ runner.temp }}/flovi-release.jks
+          FLOVI_KEYSTORE_PASSWORD: ${{ secrets.FLOVI_KEYSTORE_PASSWORD }}
+          FLOVI_KEY_ALIAS: ${{ secrets.FLOVI_KEY_ALIAS }}
+          FLOVI_KEY_PASSWORD: ${{ secrets.FLOVI_KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Upload Release APK
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FLOVI-Release
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/flovi-release.jks"

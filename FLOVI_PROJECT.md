@@ -231,11 +231,17 @@ Tujuan:
 Membuat aplikasi internal untuk menguji kemampuan perangkat Android
 sebelum implementasi FLOVI utama.
 
-Package diagnostic:
-com.nopal.flovi.diagnostic
+Riwayat package:
+- Package diagnostic awal: com.nopal.flovi.diagnostic
+- Package aplikasi FLOVI saat ini: com.flovi.cola
+- Debug applicationId: com.flovi.cola.debug
+- Release applicationId: com.flovi.cola
 
-Package ini hanya untuk aplikasi pengujian dan belum mengunci package
-name aplikasi FLOVI final.
+Package diagnostic lama telah digantikan oleh konfigurasi FLOVI
+saat ini. Debug dan Release dapat dipasang berdampingan.
+
+Release menggunakan permanent keystore melalui GitHub Actions Secrets.
+Keystore dan password tidak boleh disimpan di repository.
 
 Konfigurasi awal:
 - Android Gradle Plugin: 8.13.2

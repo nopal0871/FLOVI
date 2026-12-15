@@ -1,4 +1,4 @@
-package com.nopal.flovi.diagnostic
+package com.flovi.cola
 
 import android.app.Activity
 import android.app.ActivityManager
@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "FLOVI Diagnostic"
+            text = "FLOVI"
             textSize = 25f
             setTextColor(Color.rgb(25, 25, 25))
             setTypeface(null, Typeface.BOLD)

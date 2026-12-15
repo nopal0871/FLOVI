@@ -1,4 +1,4 @@
-package com.nopal.flovi.diagnostic
+package com.flovi.cola
 
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
