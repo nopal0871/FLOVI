@@ -186,3 +186,41 @@ Sebelum mengubah source code:
 8. Jika konteks percakapan mulai mendekati batas, perbarui dokumen ini
    agar pekerjaan dapat dilanjutkan oleh AI lain.
 
+
+## 15. Keputusan Kontrol Overlay
+
+Fitur kontrol V1 yang disetujui:
+- Edit Mode: karakter dapat dipindahkan dan diubah ukurannya.
+- Pass-through Mode: karakter tidak menerima sentuhan sehingga pengguna
+  dapat berinteraksi dengan aplikasi di belakangnya.
+
+Catatan implementasi:
+- Menggunakan WindowManager dan TYPE_APPLICATION_OVERLAY.
+- Android 12+ memiliki pembatasan keamanan untuk touch-through overlay.
+- Maximum obscuring opacity dan perilaku beberapa overlay harus diuji.
+- Kandidat desain: satu jendela overlay yang mengelola maksimal tiga karakter.
+- Implementasi final menunggu pengujian pada Android 16 / HyperOS.
+
+## 16. Hasil Audit Perangkat Awal
+
+Perangkat pengujian:
+- Manufacturer: Xiaomi
+- Model: 24040RN64Y
+- Android: 16
+- API Level: 36
+- ABI: arm64-v8a
+- CPU cores terdeteksi: 2
+- RAM total: sekitar 7.5 GB
+- RAM available saat pemeriksaan: sekitar 2.57 GB
+- OpenGL ES: 3.2
+- EGL property: meow
+- Vulkan property: Mali
+- Storage kosong saat pemeriksaan: sekitar 2.5 GB
+
+Catatan:
+- Daftar decoder belum berhasil diperoleh melalui Termux.
+- Dukungan VP9 Alpha belum terbukti.
+- Dukungan RGBA graphics tidak membuktikan decoder menghasilkan alpha.
+- Perlu aplikasi diagnostik Android berbasis MediaCodecList.
+- Perlu uji rendering transparan dan performa 1, 2, dan 3 karakter.
+
