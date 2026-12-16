@@ -22,6 +22,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.VideoView
 
@@ -114,6 +115,60 @@ class MainActivity : Activity() {
         addButton(root, "Hide floating video") {
             videoOverlayController.hide()
             videoStatusView.text = "Floating video hidden."
+        }
+        addButton(root, "Floating video: Edit Mode (geser & tarik sudut)") {
+            if (!videoOverlayController.isShowing()) {
+                videoStatusView.text = "Show floating video first."
+            } else {
+                videoOverlayController.setPassThrough(false)
+                videoStatusView.text = "Floating video: Edit Mode."
+            }
+        }
+        addButton(root, "Floating video: Pass-through Mode") {
+            if (!videoOverlayController.isShowing()) {
+                videoStatusView.text = "Show floating video first."
+            } else {
+                videoOverlayController.setPassThrough(true)
+                videoStatusView.text = "Floating video: Pass-through Mode."
+            }
+        }
+
+        val sizeLabel = TextView(this).apply {
+            text = "Floating video size"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 8, 0, 0)
+        }
+        root.addView(sizeLabel)
+
+        val minWidthDp = VideoOverlayController.MIN_WIDTH_DP
+        val maxWidthDp = videoOverlayController.maxWidthDp()
+
+        val sizeSeekBar = SeekBar(this).apply {
+            max = (maxWidthDp - minWidthDp).coerceAtLeast(1)
+            progress = 0
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(
+                    seekBar: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {
+                    if (fromUser) {
+                        videoOverlayController.setWidthDp(minWidthDp + progress)
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        root.addView(sizeSeekBar)
+
+        // Sinkronkan slider saat ukuran diubah dengan menarik sudut overlay.
+        videoOverlayController.onSizeChanged = { widthDp ->
+            sizeSeekBar.progress =
+                (widthDp - minWidthDp).coerceIn(0, sizeSeekBar.max)
+            sizeLabel.text = "Floating video size: ${widthDp}dp"
         }
 
         addButton(root, "Refresh device & codec report") {
