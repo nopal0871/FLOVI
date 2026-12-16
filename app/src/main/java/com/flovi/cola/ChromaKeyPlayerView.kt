@@ -23,16 +23,59 @@ object KeyMode {
 }
 
 /**
- * Pemutar video (muted, loop) yang dirender lewat OpenGL ES sehingga
- * latar green screen / black screen bisa dihapus secara real-time
- * dan area yang dihapus benar-benar transparan.
+ * Potongan GLSL bersama untuk penghapusan latar, dipakai oleh pemutar
+ * real-time dan pipeline export agar hasilnya identik.
  *
- * Ini jalur uji transparansi. Ukuran tampilan tetap mengikuti rasio
- * video penuh; area yang dihapus tidak di-crop.
+ * applyKey mengembalikan warna (spill sudah ditekan) dan alpha.
  */
-class ChromaKeyPlayerView(context: Context) : GLSurfaceView(context) {
+internal const val KEY_GLSL = """
+uniform int uMode;
+uniform float uSim;
+uniform float uSmooth;
+uniform float uSpill;
 
-    private val renderer = KeyRenderer()
+vec3 applyKey(vec3 c, out float a) {
+    a = 1.0;
+
+    if (uMode == 1) {
+        // Green screen: jarak warna di ruang CbCr.
+        float cb = -0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b;
+        float cr = 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b;
+        float d = distance(vec2(cb, cr), vec2(-0.331264, -0.418688));
+        a = smoothstep(uSim, uSim + uSmooth, d);
+
+        // Spill suppression: batasi hijau berlebih di tepi.
+        float limit = max(c.r, c.b);
+        c.g = mix(c.g, min(c.g, limit), uSpill);
+    } else if (uMode == 2) {
+        // Black screen: alpha dari kecerahan piksel.
+        float l = max(c.r, max(c.g, c.b));
+        a = smoothstep(uSim, uSim + uSmooth, l);
+    }
+
+    return c;
+}
+"""
+
+/**
+ * Pemutar video (muted, loop) yang dirender lewat OpenGL ES.
+ *
+ * Dua mode:
+ * - Biasa ([packedAlpha] = false): video sumber diputar dan latar
+ *   green/black screen dihapus real-time sesuai [keyMode]. Jalur uji.
+ * - Packed alpha ([packedAlpha] = true): memutar file hasil export, yaitu
+ *   warna di separuh kiri dan matte alpha di separuh kanan. Tidak ada
+ *   proses key saat tampil; shader hanya menggabungkan warna dan alpha.
+ *
+ * Ukuran tampilan mengikuti rasio yang diatur pemanggil; area transparan
+ * tidak di-crop.
+ */
+class ChromaKeyPlayerView(
+    context: Context,
+    private val packedAlpha: Boolean = false
+) : GLSurfaceView(context) {
+
+    private val renderer = KeyRenderer(packedAlpha)
     private var player: MediaPlayer? = null
     private var videoSurface: Surface? = null
     private var pendingUri: Uri? = null
@@ -126,7 +169,8 @@ class ChromaKeyPlayerView(context: Context) : GLSurfaceView(context) {
         super.onDetachedFromWindow()
     }
 
-    private class KeyRenderer : GLSurfaceView.Renderer {
+    private class KeyRenderer(private val packed: Boolean) :
+        GLSurfaceView.Renderer {
 
         @Volatile var mode = KeyMode.OFF
         @Volatile var similarity = 0.15f
@@ -155,7 +199,8 @@ class ChromaKeyPlayerView(context: Context) : GLSurfaceView(context) {
 
         private lateinit var vertices: FloatBuffer
 
-        private val vertexShader = """
+        // Jalur biasa: satu koordinat tekstur untuk seluruh frame.
+        private val plainVertexShader = """
             attribute vec2 aPosition;
             attribute vec2 aUv;
             uniform mat4 uTexMatrix;
@@ -167,39 +212,54 @@ class ChromaKeyPlayerView(context: Context) : GLSurfaceView(context) {
             }
         """.trimIndent()
 
-        private val fragmentShader = """
+        private val plainFragmentShader = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
 
             varying vec2 vUv;
             uniform samplerExternalOES uTex;
-            uniform int uMode;
-            uniform float uSim;
-            uniform float uSmooth;
-            uniform float uSpill;
+            $KEY_GLSL
 
             void main() {
-                vec3 c = texture2D(uTex, vUv).rgb;
-                float a = 1.0;
-
-                if (uMode == 1) {
-                    // Green screen: jarak warna di ruang CbCr.
-                    float cb = -0.168736 * c.r - 0.331264 * c.g + 0.5 * c.b;
-                    float cr = 0.5 * c.r - 0.418688 * c.g - 0.081312 * c.b;
-                    float d = distance(vec2(cb, cr), vec2(-0.331264, -0.418688));
-                    a = smoothstep(uSim, uSim + uSmooth, d);
-
-                    // Spill suppression: batasi hijau berlebih di tepi.
-                    float limit = max(c.r, c.b);
-                    c.g = mix(c.g, min(c.g, limit), uSpill);
-                } else if (uMode == 2) {
-                    // Black screen: alpha dari kecerahan piksel.
-                    float l = max(c.r, max(c.g, c.b));
-                    a = smoothstep(uSim, uSim + uSmooth, l);
-                }
+                float a;
+                vec3 c = applyKey(texture2D(uTex, vUv).rgb, a);
 
                 // Premultiplied alpha untuk compositing jendela.
                 gl_FragColor = vec4(c * a, a);
+            }
+        """.trimIndent()
+
+        // Jalur packed alpha: warna di separuh kiri, alpha di separuh kanan.
+        private val packedVertexShader = """
+            attribute vec2 aPosition;
+            attribute vec2 aUv;
+            uniform mat4 uTexMatrix;
+            varying vec2 vUv;
+            varying vec2 vUvAlpha;
+
+            void main() {
+                gl_Position = vec4(aPosition, 0.0, 1.0);
+                float xc = 0.002 + aUv.x * 0.496;
+                float xa = 0.502 + aUv.x * 0.496;
+                vUv = (uTexMatrix * vec4(xc, aUv.y, 0.0, 1.0)).xy;
+                vUvAlpha = (uTexMatrix * vec4(xa, aUv.y, 0.0, 1.0)).xy;
+            }
+        """.trimIndent()
+
+        private val packedFragmentShader = """
+            #extension GL_OES_EGL_image_external : require
+            precision mediump float;
+
+            varying vec2 vUv;
+            varying vec2 vUvAlpha;
+            uniform samplerExternalOES uTex;
+
+            void main() {
+                vec3 c = texture2D(uTex, vUv).rgb;
+                float a = texture2D(uTex, vUvAlpha).r;
+
+                // Warna sudah premultiplied saat export; jaga tetap valid.
+                gl_FragColor = vec4(min(c, vec3(a)), a);
             }
         """.trimIndent()
 
@@ -207,8 +267,14 @@ class ChromaKeyPlayerView(context: Context) : GLSurfaceView(context) {
             GLES20.glDisable(GLES20.GL_BLEND)
             GLES20.glClearColor(0f, 0f, 0f, 0f)
 
-            val vs = compile(GLES20.GL_VERTEX_SHADER, vertexShader)
-            val fs = compile(GLES20.GL_FRAGMENT_SHADER, fragmentShader)
+            val vs = compile(
+                GLES20.GL_VERTEX_SHADER,
+                if (packed) packedVertexShader else plainVertexShader
+            )
+            val fs = compile(
+                GLES20.GL_FRAGMENT_SHADER,
+                if (packed) packedFragmentShader else plainFragmentShader
+            )
 
             program = GLES20.glCreateProgram()
             GLES20.glAttachShader(program, vs)
@@ -303,6 +369,8 @@ class ChromaKeyPlayerView(context: Context) : GLSurfaceView(context) {
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
             GLES20.glUniform1i(texHandle, 0)
             GLES20.glUniformMatrix4fv(matrixHandle, 1, false, texMatrix, 0)
+
+            // Uniform key tidak ada di jalur packed (handle = -1, diabaikan).
             GLES20.glUniform1i(modeHandle, mode)
             GLES20.glUniform1f(simHandle, similarity)
             GLES20.glUniform1f(smoothHandle, smoothness.coerceAtLeast(0.001f))

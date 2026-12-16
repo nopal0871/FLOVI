@@ -43,6 +43,11 @@ class MainActivity : Activity() {
     private var selectedVideoUri: Uri? = null
     private lateinit var videoHistory: VideoHistory
     private lateinit var historyContainer: LinearLayout
+    private lateinit var characterStore: CharacterStore
+    private lateinit var characterContainer: LinearLayout
+    private lateinit var processStatusView: TextView
+    private var selectedFps = 30
+    private var processing = false
 
     companion object {
         private const val REQUEST_VIDEO = 4101
@@ -62,6 +67,7 @@ class MainActivity : Activity() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         videoOverlayController = VideoOverlayController(this)
         videoHistory = VideoHistory(this)
+        characterStore = CharacterStore(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -246,6 +252,41 @@ class MainActivity : Activity() {
             }
         )
 
+        // Proses key SATU KALI menjadi karakter (packed alpha).
+        val processLabel = TextView(this).apply {
+            text = "Buat karakter: key diproses 1x lalu disimpan; " +
+                "saat tampil tidak diproses ulang (maks 5 detik)."
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 16, 0, 0)
+        }
+        root.addView(processLabel)
+
+        val fpsButtonRef = arrayOfNulls<Button>(1)
+        addButton(root, "FPS keluaran: 30 (tap untuk ganti 24/30)") {
+            selectedFps = if (selectedFps == 30) 24 else 30
+            fpsButtonRef[0]?.text =
+                "FPS keluaran: $selectedFps (tap untuk ganti 24/30)"
+        }
+        fpsButtonRef[0] = root.getChildAt(root.childCount - 1) as Button
+
+        addButton(root, "Buat karakter dari video terpilih") {
+            startProcessing()
+        }
+
+        processStatusView = TextView(this).apply {
+            text = "Belum ada proses."
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 4, 0, 4)
+        }
+        root.addView(processStatusView)
+
+        characterContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(characterContainer)
+
         addButton(root, "Refresh device & codec report") {
             refreshReport()
         }
@@ -298,6 +339,145 @@ class MainActivity : Activity() {
         refreshReport()
         restoreLastVideo()
         refreshHistoryUi()
+        refreshCharacterUi()
+    }
+
+    private fun startProcessing() {
+        if (processing) {
+            processStatusView.text = "Proses sedang berjalan."
+            return
+        }
+
+        val uri = selectedVideoUri
+        if (uri == null) {
+            processStatusView.text = "Pilih atau impor video dulu."
+            return
+        }
+
+        val mode = videoOverlayController.currentKeyMode()
+        if (mode == KeyMode.OFF) {
+            processStatusView.text =
+                "Pilih Key: Green screen atau Black screen dulu."
+            return
+        }
+
+        val sourceName = displayNameOf(uri).substringBeforeLast('.')
+        val modeName = if (mode == KeyMode.GREEN) "green" else "black"
+        val aspect = videoOverlayController.readAspect(uri)
+        val id = characterStore.newId()
+
+        val params = KeyedTranscoder.Params(
+            source = uri,
+            outputFile = characterStore.fileFor(id),
+            keyMode = mode,
+            similarity = videoOverlayController.currentKeySimilarity(),
+            smoothness = videoOverlayController.currentKeySmoothness(),
+            fps = selectedFps,
+            aspect = aspect
+        )
+
+        processing = true
+        processStatusView.text = "Memproses… 0%"
+
+        Thread {
+            try {
+                val result = KeyedTranscoder(applicationContext).process(params) {
+                    percent ->
+                    runOnUiThread {
+                        processStatusView.text = "Memproses… $percent%"
+                    }
+                }
+
+                characterStore.add(
+                    FloviCharacter(
+                        id = id,
+                        name = "$sourceName ($modeName)",
+                        aspect = aspect,
+                        fps = selectedFps,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+
+                runOnUiThread {
+                    processing = false
+                    processStatusView.text =
+                        "Selesai: ${result.frames} frame, " +
+                            "${result.width}x${result.height}. " +
+                            "Tap karakter di bawah untuk menampilkan."
+                    refreshCharacterUi()
+                }
+            } catch (error: Throwable) {
+                try {
+                    characterStore.fileFor(id).delete()
+                } catch (_: Exception) {
+                }
+
+                runOnUiThread {
+                    processing = false
+                    processStatusView.text =
+                        "Proses gagal: ${error.message ?: error.javaClass.simpleName}"
+                }
+            }
+        }.start()
+    }
+
+    private fun showCharacter(character: FloviCharacter) {
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlayPermission()
+            return
+        }
+
+        try {
+            videoOverlayController.show(
+                characterStore.uriFor(character),
+                packedAlpha = true,
+                aspectOverride = character.aspect
+            )
+            videoStatusView.text = "Karakter tampil: ${character.name}"
+            showResizeHint()
+        } catch (error: Exception) {
+            videoStatusView.text =
+                "Karakter gagal tampil: ${error.message}"
+        }
+    }
+
+    private fun refreshCharacterUi() {
+        characterContainer.removeAllViews()
+
+        val items = characterStore.load()
+        if (items.isEmpty()) return
+
+        characterContainer.addView(
+            TextView(this).apply {
+                text = "Karakter (tap = tampilkan, tahan = hapus)"
+                textSize = 12f
+                setTextColor(Color.DKGRAY)
+                setPadding(0, 8, 0, 4)
+            }
+        )
+
+        items.forEach { item ->
+            val button = Button(this).apply {
+                text = "${item.name} · ${item.fps} fps"
+                isAllCaps = false
+                textSize = 12f
+                setOnClickListener { showCharacter(item) }
+                setOnLongClickListener {
+                    characterStore.remove(item)
+                    refreshCharacterUi()
+                    processStatusView.text = "Karakter dihapus: ${item.name}"
+                    true
+                }
+            }
+
+            characterContainer.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
     }
 
     private fun keySeekBar(

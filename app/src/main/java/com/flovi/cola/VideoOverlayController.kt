@@ -49,6 +49,10 @@ class VideoOverlayController(private val context: Context) {
     private var keySimilarity = 0.15f
     private var keySmoothness = 0.10f
 
+    fun currentKeyMode(): Int = keyMode
+    fun currentKeySimilarity(): Float = keySimilarity
+    fun currentKeySmoothness(): Float = keySmoothness
+
     /** Dipanggil dengan lebar overlay (dp) setiap kali ukuran berubah. */
     var onSizeChanged: ((Int) -> Unit)? = null
 
@@ -76,20 +80,30 @@ class VideoOverlayController(private val context: Context) {
     fun currentWidthDp(): Int =
         params?.let { pxToDp(it.width) } ?: DEFAULT_WIDTH_DP
 
-    fun show(uri: Uri) {
+    /**
+     * Menampilkan video mengambang.
+     *
+     * @param packedAlpha true untuk file hasil export (warna kiri, alpha kanan);
+     *   tidak ada proses key saat tampil.
+     * @param aspectOverride rasio lebar/tinggi video asli. Wajib untuk file
+     *   packed karena rasio file-nya sendiri dua kali lebih lebar.
+     */
+    fun show(uri: Uri, packedAlpha: Boolean = false, aspectOverride: Float? = null) {
         if (container != null) hide()
 
-        aspect = readAspect(uri)
+        aspect = aspectOverride ?: readAspect(uri)
         passThrough = false
 
         val widthPx = dp(DEFAULT_WIDTH_DP).coerceIn(dp(MIN_WIDTH_DP), maxWidthPx)
 
         val root = FrameLayout(context)
 
-        val player = ChromaKeyPlayerView(context).apply {
-            keyMode = this@VideoOverlayController.keyMode
-            similarity = keySimilarity
-            smoothness = keySmoothness
+        val player = ChromaKeyPlayerView(context, packedAlpha).apply {
+            if (!packedAlpha) {
+                keyMode = this@VideoOverlayController.keyMode
+                similarity = keySimilarity
+                smoothness = keySmoothness
+            }
             play(uri)
         }
 
@@ -257,7 +271,7 @@ class VideoOverlayController(private val context: Context) {
     }
 
     /** Rasio lebar/tinggi video, memperhitungkan rotasi. Bawaan 16:9. */
-    private fun readAspect(uri: Uri): Float {
+    fun readAspect(uri: Uri): Float {
         val fallback = 16f / 9f
         val retriever = MediaMetadataRetriever()
 
