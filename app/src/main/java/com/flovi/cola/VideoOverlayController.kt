@@ -3,14 +3,12 @@ package com.flovi.cola
 import android.content.Context
 import android.graphics.PixelFormat
 import android.media.MediaMetadataRetriever
-import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.VideoView
 
 /**
  * Overlay video mengambang tanpa chrome (tanpa header, tombol, atau watermark).
@@ -38,13 +36,18 @@ class VideoOverlayController(private val context: Context) {
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
     private var container: FrameLayout? = null
-    private var videoView: VideoView? = null
+    private var playerView: ChromaKeyPlayerView? = null
     private var handle: View? = null
     private var params: WindowManager.LayoutParams? = null
 
     // Rasio lebar / tinggi video.
     private var aspect = 16f / 9f
     private var passThrough = false
+
+    // Pengaturan penghapusan latar; dipertahankan antar pemutaran.
+    private var keyMode = KeyMode.OFF
+    private var keySimilarity = 0.15f
+    private var keySmoothness = 0.10f
 
     /** Dipanggil dengan lebar overlay (dp) setiap kali ukuran berubah. */
     var onSizeChanged: ((Int) -> Unit)? = null
@@ -83,16 +86,11 @@ class VideoOverlayController(private val context: Context) {
 
         val root = FrameLayout(context)
 
-        val player = VideoView(context).apply {
-            setVideoURI(uri)
-
-            setOnPreparedListener { mediaPlayer: MediaPlayer ->
-                mediaPlayer.setVolume(0f, 0f)
-                mediaPlayer.isLooping = true
-                start()
-            }
-
-            setOnErrorListener { _, _, _ -> true }
+        val player = ChromaKeyPlayerView(context).apply {
+            keyMode = this@VideoOverlayController.keyMode
+            similarity = keySimilarity
+            smoothness = keySmoothness
+            play(uri)
         }
 
         root.addView(
@@ -177,12 +175,12 @@ class VideoOverlayController(private val context: Context) {
         try {
             windowManager.addView(root, windowParams)
             container = root
-            videoView = player
+            playerView = player
             handle = resizeHandle
             params = windowParams
             onSizeChanged?.invoke(pxToDp(widthPx))
         } catch (error: Exception) {
-            player.stopPlayback()
+            player.stop()
             throw error
         }
     }
@@ -190,6 +188,21 @@ class VideoOverlayController(private val context: Context) {
     /** Mengatur lebar overlay dari aplikasi; tinggi mengikuti rasio video. */
     fun setWidthDp(widthDp: Int) {
         applyWidth(dp(widthDp))
+    }
+
+    fun setKeyMode(mode: Int) {
+        keyMode = mode
+        playerView?.keyMode = mode
+    }
+
+    fun setKeySimilarity(value: Float) {
+        keySimilarity = value
+        playerView?.similarity = value
+    }
+
+    fun setKeySmoothness(value: Float) {
+        keySmoothness = value
+        playerView?.smoothness = value
     }
 
     /** true = Pass-through (tidak menerima sentuhan), false = Edit Mode. */
@@ -211,13 +224,13 @@ class VideoOverlayController(private val context: Context) {
         val root = container ?: return
 
         try {
-            videoView?.stopPlayback()
+            playerView?.stop()
             windowManager.removeView(root)
         } catch (_: Exception) {
         }
 
         container = null
-        videoView = null
+        playerView = null
         handle = null
         params = null
         passThrough = false

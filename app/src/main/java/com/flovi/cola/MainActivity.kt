@@ -194,6 +194,58 @@ class MainActivity : Activity() {
             sizeLabel.text = "Floating video size: ${widthDp}dp"
         }
 
+        // Penghapusan latar real-time (uji transparansi).
+        val keyStatus = TextView(this).apply {
+            text = "Background removal: Off"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 12, 0, 0)
+        }
+        root.addView(keyStatus)
+
+        addButton(root, "Key: Off") {
+            videoOverlayController.setKeyMode(KeyMode.OFF)
+            keyStatus.text = "Background removal: Off"
+        }
+        addButton(root, "Key: Green screen") {
+            videoOverlayController.setKeyMode(KeyMode.GREEN)
+            keyStatus.text = "Background removal: Green screen"
+        }
+        addButton(root, "Key: Black screen") {
+            videoOverlayController.setKeyMode(KeyMode.BLACK)
+            keyStatus.text = "Background removal: Black screen"
+        }
+
+        val similarityLabel = TextView(this).apply {
+            text = "Similarity (ambang warna latar): 15%"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 8, 0, 0)
+        }
+        root.addView(similarityLabel)
+        root.addView(
+            keySeekBar(15) { percent ->
+                similarityLabel.text =
+                    "Similarity (ambang warna latar): $percent%"
+                videoOverlayController.setKeySimilarity(percent / 100f)
+            }
+        )
+
+        val smoothnessLabel = TextView(this).apply {
+            text = "Smoothness (kehalusan tepi): 10%"
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 8, 0, 0)
+        }
+        root.addView(smoothnessLabel)
+        root.addView(
+            keySeekBar(10) { percent ->
+                smoothnessLabel.text =
+                    "Smoothness (kehalusan tepi): $percent%"
+                videoOverlayController.setKeySmoothness(percent / 100f)
+            }
+        )
+
         addButton(root, "Refresh device & codec report") {
             refreshReport()
         }
@@ -246,6 +298,26 @@ class MainActivity : Activity() {
         refreshReport()
         restoreLastVideo()
         refreshHistoryUi()
+    }
+
+    private fun keySeekBar(
+        initialPercent: Int,
+        onChange: (Int) -> Unit
+    ): SeekBar = SeekBar(this).apply {
+        max = 60
+        progress = initialPercent
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(
+                seekBar: SeekBar?,
+                progress: Int,
+                fromUser: Boolean
+            ) {
+                if (fromUser) onChange(progress)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
     }
 
     private fun showResizeHint() {
