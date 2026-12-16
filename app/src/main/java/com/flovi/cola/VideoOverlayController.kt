@@ -92,7 +92,6 @@ class VideoOverlayController(private val context: Context) {
         header.addView(closeButton)
 
         val player = VideoView(context).apply {
-            setBackgroundColor(Color.BLACK)
             setVideoURI(uri)
 
             setOnPreparedListener { mediaPlayer: MediaPlayer ->

@@ -97,7 +97,6 @@ class MainActivity : Activity() {
 
         previewVideoView = VideoView(this).apply {
             visibility = View.GONE
-            setBackgroundColor(Color.BLACK)
         }
 
         root.addView(videoStatusView)
