@@ -14,6 +14,7 @@ import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -23,6 +24,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Toast
 import android.widget.TextView
 import android.widget.VideoView
 
@@ -39,9 +41,14 @@ class MainActivity : Activity() {
     private lateinit var previewVideoView: VideoView
     private lateinit var videoOverlayController: VideoOverlayController
     private var selectedVideoUri: Uri? = null
+    private lateinit var videoHistory: VideoHistory
+    private lateinit var historyContainer: LinearLayout
 
     companion object {
         private const val REQUEST_VIDEO = 4101
+        private const val RESIZE_HINT =
+            "Ubah ukuran: tarik sudut kanan bawah video (Edit Mode) " +
+                "atau pakai slider di bawah."
     }
 
     private var startX = 0f
@@ -54,6 +61,7 @@ class MainActivity : Activity() {
 
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         videoOverlayController = VideoOverlayController(this)
+        videoHistory = VideoHistory(this)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -110,6 +118,12 @@ class MainActivity : Activity() {
         )
 
         addButton(root, "Import video") { importVideo() }
+
+        historyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(historyContainer)
+
         addButton(root, "Pause / resume preview") { togglePreviewPlayback() }
         addButton(root, "Show floating video") { showFloatingVideo() }
         addButton(root, "Hide floating video") {
@@ -122,6 +136,7 @@ class MainActivity : Activity() {
             } else {
                 videoOverlayController.setPassThrough(false)
                 videoStatusView.text = "Floating video: Edit Mode."
+                showResizeHint()
             }
         }
         addButton(root, "Floating video: Pass-through Mode") {
@@ -133,11 +148,19 @@ class MainActivity : Activity() {
             }
         }
 
+        val resizeHint = TextView(this).apply {
+            text = RESIZE_HINT
+            textSize = 12f
+            setTextColor(Color.DKGRAY)
+            setPadding(0, 8, 0, 0)
+        }
+        root.addView(resizeHint)
+
         val sizeLabel = TextView(this).apply {
             text = "Floating video size"
             textSize = 12f
             setTextColor(Color.DKGRAY)
-            setPadding(0, 8, 0, 0)
+            setPadding(0, 4, 0, 0)
         }
         root.addView(sizeLabel)
 
@@ -203,20 +226,175 @@ class MainActivity : Activity() {
             hideAlphaOverlay()
         }
 
-        val scroll = ScrollView(this)
-        scroll.addView(reportView)
-
+        // Seluruh halaman bisa di-scroll agar daftar riwayat tidak
+        // mendorong laporan keluar layar.
         root.addView(
-            scroll,
+            reportView,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
 
-        setContentView(root)
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(247, 247, 247))
+            addView(root)
+        }
+
+        setContentView(pageScroll)
         refreshReport()
+        restoreLastVideo()
+        refreshHistoryUi()
+    }
+
+    private fun showResizeHint() {
+        Toast.makeText(this, RESIZE_HINT, Toast.LENGTH_LONG).show()
+    }
+
+    private fun displayNameOf(uri: Uri): String {
+        var name: String? = null
+
+        try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) name = cursor.getString(0)
+            }
+        } catch (_: Exception) {
+        }
+
+        return name ?: uri.lastPathSegment ?: "video"
+    }
+
+    private fun canOpen(uri: Uri): Boolean = try {
+        contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun releasePermission(uriString: String) {
+        try {
+            contentResolver.releasePersistableUriPermission(
+                Uri.parse(uriString),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Memilih video sebagai video aktif dan memuat pratinjau. */
+    private fun selectVideo(uri: Uri, name: String) {
+        selectedVideoUri = uri
+        videoStatusView.text = "Selected: $name"
+        previewVideoView.visibility = View.VISIBLE
+        previewVideoView.setVideoURI(uri)
+
+        previewVideoView.setOnPreparedListener { player ->
+            player.setVolume(0f, 0f)
+            player.isLooping = true
+            previewVideoView.start()
+            videoStatusView.text = "Preview playing · muted · loop"
+        }
+
+        previewVideoView.setOnErrorListener { _, _, _ ->
+            videoStatusView.text = "Preview playback failed."
+            true
+        }
+    }
+
+    private fun useHistoryItem(item: VideoHistoryItem) {
+        val uri = Uri.parse(item.uri)
+
+        if (!canOpen(uri)) {
+            videoHistory.remove(item.uri)
+            releasePermission(item.uri)
+            refreshHistoryUi()
+            videoStatusView.text =
+                "File tidak ditemukan lagi, dihapus dari riwayat: ${item.name}"
+            return
+        }
+
+        videoHistory.touch(item.uri)
+        selectVideo(uri, item.name)
+        refreshHistoryUi()
+    }
+
+    /** Memuat video terakhir yang valid saat aplikasi dibuka. */
+    private fun restoreLastVideo() {
+        for (item in videoHistory.load()) {
+            val uri = Uri.parse(item.uri)
+
+            if (canOpen(uri)) {
+                selectVideo(uri, item.name)
+                return
+            }
+
+            videoHistory.remove(item.uri)
+            releasePermission(item.uri)
+        }
+
+        refreshHistoryUi()
+    }
+
+    private fun refreshHistoryUi() {
+        historyContainer.removeAllViews()
+
+        val items = videoHistory.load()
+        if (items.isEmpty()) return
+
+        historyContainer.addView(
+            TextView(this).apply {
+                text = "Riwayat video (tap = pakai, tahan = hapus)"
+                textSize = 12f
+                setTextColor(Color.DKGRAY)
+                setPadding(0, 8, 0, 4)
+            }
+        )
+
+        items.forEach { item ->
+            val isCurrent = item.uri == selectedVideoUri?.toString()
+
+            val button = Button(this).apply {
+                text = (if (isCurrent) "▶ " else "") + item.name
+                isAllCaps = false
+                textSize = 12f
+                setOnClickListener { useHistoryItem(item) }
+                setOnLongClickListener {
+                    videoHistory.remove(item.uri)
+                    releasePermission(item.uri)
+                    refreshHistoryUi()
+                    videoStatusView.text = "Dihapus dari riwayat: ${item.name}"
+                    true
+                }
+            }
+
+            historyContainer.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        historyContainer.addView(
+            Button(this).apply {
+                text = "Hapus semua riwayat"
+                isAllCaps = false
+                textSize = 12f
+                setOnClickListener {
+                    videoHistory.load().forEach { releasePermission(it.uri) }
+                    videoHistory.clear()
+                    refreshHistoryUi()
+                    videoStatusView.text = "Riwayat dihapus."
+                }
+            }
+        )
     }
 
     private fun dp(value: Int): Int =
@@ -264,6 +442,7 @@ class MainActivity : Activity() {
         try {
             videoOverlayController.show(uri)
             videoStatusView.text = "Floating video started."
+            showResizeHint()
         } catch (error: Exception) {
             videoStatusView.text =
                 "Floating playback failed: ${error.message}"
@@ -281,31 +460,33 @@ class MainActivity : Activity() {
         if (requestCode != REQUEST_VIDEO || resultCode != RESULT_OK) return
 
         val uri = data?.data ?: return
-        selectedVideoUri = uri
+        val name = displayNameOf(uri)
 
+        var persisted = false
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
+            persisted = true
         } catch (_: Exception) {
         }
 
-        videoStatusView.text = "Selected: ${uri.lastPathSegment ?: "video"}"
-        previewVideoView.visibility = View.VISIBLE
-        previewVideoView.setVideoURI(uri)
+        selectVideo(uri, name)
 
-        previewVideoView.setOnPreparedListener { player ->
-            player.setVolume(0f, 0f)
-            player.isLooping = true
-            previewVideoView.start()
-            videoStatusView.text = "Preview playing · muted · loop"
+        // Hanya video dengan izin permanen yang masuk riwayat,
+        // karena tanpa itu aksesnya hilang setelah aplikasi ditutup.
+        if (persisted) {
+            videoHistory.add(uri, name).forEach { releasePermission(it.uri) }
+        } else {
+            Toast.makeText(
+                this,
+                "Video ini tidak bisa disimpan ke riwayat.",
+                Toast.LENGTH_LONG
+            ).show()
         }
 
-        previewVideoView.setOnErrorListener { _, _, _ ->
-            videoStatusView.text = "Preview playback failed."
-            true
-        }
+        refreshHistoryUi()
     }
 
     private fun addButton(

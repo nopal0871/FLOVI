@@ -1,9 +1,7 @@
 package com.flovi.cola
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
@@ -19,7 +17,7 @@ import android.widget.VideoView
  *
  * Edit Mode:
  * - Geser video untuk memindahkan.
- * - Tarik pegangan di sudut kanan bawah untuk mengubah ukuran
+ * - Tarik sudut kanan bawah (area tak terlihat) untuk mengubah ukuran
  *   (rasio video selalu dipertahankan).
  *
  * Pass-through Mode:
@@ -33,7 +31,7 @@ class VideoOverlayController(private val context: Context) {
     companion object {
         const val MIN_WIDTH_DP = 80
         private const val DEFAULT_WIDTH_DP = 220
-        private const val HANDLE_SIZE_DP = 28
+        private const val HANDLE_SIZE_DP = 44
     }
 
     private val windowManager =
@@ -106,13 +104,9 @@ class VideoOverlayController(private val context: Context) {
             )
         )
 
-        val resizeHandle = View(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.argb(150, 255, 255, 255))
-                setStroke(dp(2), Color.argb(200, 0, 0, 0))
-            }
-        }
+        // Area sentuh sudut kanan bawah; sengaja tidak terlihat
+        // agar overlay hanya menampilkan video.
+        val resizeHandle = View(context)
 
         root.addView(
             resizeHandle,
