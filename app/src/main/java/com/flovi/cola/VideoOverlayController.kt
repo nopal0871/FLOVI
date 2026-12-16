@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Gravity
@@ -33,6 +34,48 @@ class VideoOverlayController(private val context: Context) {
         (value * context.resources.displayMetrics.density).toInt()
 
     fun isShowing(): Boolean = container != null
+
+    /**
+     * Tinggi area video agar sesuai rasio asli video untuk lebar tertentu,
+     * sehingga VideoView mengisi penuh lebar jendela tanpa strip kosong.
+     * Jika metadata tidak terbaca, dipakai tinggi bawaan 160dp.
+     */
+    private fun videoHeightFor(uri: Uri, widthPx: Int): Int {
+        val fallback = dp(160)
+        val retriever = MediaMetadataRetriever()
+
+        return try {
+            retriever.setDataSource(context, uri)
+
+            var w = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH
+            )?.toIntOrNull() ?: return fallback
+            var h = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT
+            )?.toIntOrNull() ?: return fallback
+            val rotation = retriever.extractMetadata(
+                MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION
+            )?.toIntOrNull() ?: 0
+
+            if (rotation == 90 || rotation == 270) {
+                val t = w
+                w = h
+                h = t
+            }
+
+            if (w <= 0 || h <= 0) return fallback
+
+            val height = (widthPx.toLong() * h / w).toInt()
+            height.coerceIn(dp(80), dp(420))
+        } catch (_: Exception) {
+            fallback
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     fun show(uri: Uri) {
         if (container != null) hide()
@@ -111,7 +154,7 @@ class VideoOverlayController(private val context: Context) {
             player,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(160)
+                videoHeightFor(uri, dp(280))
             )
         )
 
